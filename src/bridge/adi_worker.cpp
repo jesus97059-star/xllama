@@ -155,7 +155,9 @@ std::optional<WorkerConfig> parse_worker_config(std::string_view text) {
 }
 
 void serve(const WorkerConfig& config, ggml_backend_dev_t dev, ggml_backend_buffer_type_t weights,
-           ggml_backend_buffer_type_t work, GraphTimesFn times) {
+           ggml_backend_buffer_type_t work, GraphTimesFn times, const char* cache_dir) {
+    // One D3D12 buffer is only guaranteed up to 2 GiB; the client splits larger models.
+    weights->iface.get_max_size = [](ggml_backend_buffer_type_t) { return std::size_t(1) << 30; };
     if (!rpc_transport_set_allowed_peer(config.allowed_peer.c_str()))
         return;
     times_fn = times;
@@ -168,7 +170,7 @@ void serve(const WorkerConfig& config, ggml_backend_dev_t dev, ggml_backend_buff
     timer_dev.iface.get_memory = timer_memory;
     std::array<ggml_backend_dev_t, 3> devices{&weights_dev, &work_dev, &timer_dev};
     const std::string endpoint = "0.0.0.0:" + std::to_string(config.port);
-    ggml_backend_rpc_start_server(endpoint.c_str(), /*cache_dir=*/nullptr, /*n_threads=*/4,
+    ggml_backend_rpc_start_server(endpoint.c_str(), cache_dir, /*n_threads=*/4,
                                   devices.size(), devices.data());
 }
 

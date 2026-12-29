@@ -19,6 +19,7 @@
 #include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
+    #include "../src/bridge/adi_composite.h"
     #include "../src/bridge/adi_worker.h"
     #include "ggml-backend.h"
     #include "xllama/d3d12_fault_probe.h"
@@ -772,8 +773,18 @@ void run_adi_worker(const std::string& config_text) {
     log_output("[adi] worker port=" + std::to_string(config->port) +
                " peer=" + config->allowed_peer + " app_memory_limit_mb=" +
                std::to_string(::xllama::app_memory_limit_mb()) + "\n");
-    ggml_backend_dev_t dev = ggml_backend_buft_get_device(weights);
-    ::xllama::adi::serve(*config, dev, weights, ggml_backend_dev_buffer_type(dev), [] {
+    ggml_backend_dev_t gpu = ggml_backend_buft_get_device(weights);
+    ggml_backend_dev_t dev =
+        ::xllama::adi::composite_device(gpu, ::xllama::detect_threads_llama());
+    // A copy of each large weight, so a model crosses the network only once.
+    std::string cache = resolve_local_path("adi-cache");
+    std::error_code ec;
+    std::filesystem::create_directories(utf8_to_wstring(cache), ec);
+    if (ec) {
+        log_output("[adi] no weight cache: " + ec.message() + "\n");
+        cache.clear();
+    }
+    const auto times = [] {
         ::xllama::D3d12PhaseStats s;
         ::xllama::adi::GraphTimes t;
         if (::xllama::ggml_d3d12_take_stats(&s)) {
@@ -782,7 +793,9 @@ void run_adi_worker(const std::string& config_text) {
                 t.gpu_ns = static_cast<std::uint64_t>(s.gpu_ms * 1e6);
         }
         return t;
-    });
+    };
+    ::xllama::adi::serve(*config, dev, weights, ggml_backend_dev_buffer_type(gpu), times,
+                         cache.empty() ? nullptr : cache.c_str());
     log_output("[adi] worker stopped\n");
 #else
     (void)config_text;

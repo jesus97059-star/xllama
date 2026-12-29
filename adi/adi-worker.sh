@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts or stops the ADI worker on the console.
 #   adi-worker.sh start          allow this PC, launch the worker, wait until it listens
-#   adi-worker.sh start --fast   same, with xllama's opt-in prompt kernels (four columns
-#                                per group, GPU quantization), which are off by default
+#   adi-worker.sh start --plain  same, with xllama's opt-in GPU options off; matmul tests
+#                                only, because whole layers need them on
 #   adi-worker.sh stop
 #   adi-worker.sh log     print the worker's log lines
 # Needs XBOX_IP, XBOX_USER and XBOX_PASS. The app must be installed, set to Game in
@@ -18,10 +18,10 @@ listening() { timeout 2 bash -c ": </dev/tcp/$XBOX_IP/$PORT" 2>/dev/null; }
 
 case "${1:-}" in
 start)
-	columns=1 quant=0
+	columns=4 on=1
 	case "${2:-}" in
 	"") ;;
-	--fast) columns=4 quant=1 ;;
+	--plain) columns=1 on=0 ;;
 	*) echo "error: unknown option $2" >&2; exit 2 ;;
 	esac
 	me="$(ip -4 route get "$XBOX_IP" | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
@@ -31,11 +31,14 @@ start)
 	trap 'rm -rf "$tmp"' EXIT
 	printf '%s %s\n' "$me" "$PORT" >"$tmp/adi-worker.flag"
 	"$deploy" stop-app "$pfn" || true
-	# Both files persist on the console, so every start writes both values.
+	# These files persist on the console, so every start writes all of them.
 	printf '%s\n' "$columns" >"$tmp/d3d12-prefill-columns.txt"
-	printf '%s\n' "$quant" >"$tmp/d3d12-gpu-quant.txt"
-	for f in d3d12-prefill-columns.txt d3d12-gpu-quant.txt adi-worker.flag; do
-		"$deploy" upload-file "$tmp/$f" "$pfn" "" "$f"
+	for option in gpu-quant bias-add rope segment swiglu; do
+		printf '%s\n' "$on" >"$tmp/d3d12-$option.txt"
+	done
+	# The flag goes last: it is what makes the app start as a worker.
+	for f in "$tmp"/d3d12-*.txt "$tmp/adi-worker.flag"; do
+		"$deploy" upload-file "$f" "$pfn" "" "$(basename "$f")"
 	done
 	"$deploy" start-app "$pfn"
 	for _ in $(seq 1 30); do

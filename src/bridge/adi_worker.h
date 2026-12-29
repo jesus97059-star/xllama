@@ -36,9 +36,11 @@ using GraphTimesFn = GraphTimes (*)();
 //   device 1 allocates in `work` (activations, results) and runs the graphs
 //   device 2 computes nothing: its memory query returns the last graph's times, so
 //            timing needs no protocol change (see adi_unpack_times in the client)
+// `cache_dir` (optional) keeps a copy of each large weight, so a model is sent once.
 // RPC's allocation message carries no usage, so the client states the placement
 // by choosing the device. Blocks; returns only if the server cannot run.
 void serve(const WorkerConfig& config, ggml_backend_dev_t dev, ggml_backend_buffer_type_t weights,
-           ggml_backend_buffer_type_t work, GraphTimesFn times = nullptr);
+           ggml_backend_buffer_type_t work, GraphTimesFn times = nullptr,
+           const char* cache_dir = nullptr);
 
 } // namespace xllama::adi

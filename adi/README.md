@@ -31,7 +31,7 @@ kernels, and identical bytes on every repetition.
 
 ## Status
 
-The client, the protocol and the allow-list were tested on Linux with a CPU worker.
-The console package has not been built or run yet.
+The remote matmul ran correctly on an Xbox Series X on 2026-12-28.
+The worker-side timer was tested on Linux with a CPU worker only, where GPU time is n/a.
 
 To undo everything, delete this directory and uninstall ADI Worker from Dev Home.

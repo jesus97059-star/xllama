@@ -163,6 +163,17 @@ void check_worker(const std::string& endpoint) {
     close(fd);
 }
 
+// Mirrors timer_memory in src/bridge/adi_worker.cpp.
+struct WorkerTimes {
+    double wall_ms = 0, quant_ms = 0, gpu_ms = 0;
+};
+
+WorkerTimes adi_unpack_times(const std::string& endpoint) {
+    std::size_t wall = 0, packed = 0;
+    ggml_backend_rpc_get_device_memory(endpoint.c_str(), 2, &wall, &packed);
+    return {double(wall) / 1e6, double(packed >> 32) / 1e6, double(packed & 0xffffffffu) / 1e6};
+}
+
 struct Options {
     std::string endpoint, csv;
     int dim = 3584, reps = 1000, threads = 6;
@@ -249,6 +260,9 @@ int main(int argc, char** argv) {
                                false});
     }
     if (!opt.endpoint.empty()) {
+        ggml_backend_reg_t reg = ggml_backend_rpc_add_server(opt.endpoint.c_str());
+        if (!reg || ggml_backend_reg_dev_count(reg) != 3)
+            fail("this worker has no timer: install the ADI Worker built from the same commit");
         std::size_t free = 0, total = 0;
         ggml_backend_rpc_get_device_memory(opt.endpoint.c_str(), 1, &free, &total);
         if (total == 0)
@@ -276,11 +290,16 @@ int main(int argc, char** argv) {
         csv.open(opt.csv);
         if (!csv)
             fail("cannot write " + opt.csv);
-        csv << "target,cols,trial,kind,ms\n";
+        csv << "target,cols,trial,kind,ms\n"; // kind worker_*: measured on the worker
     }
     std::printf("\n%-10s %5s %6s %9s %9s %9s %9s %10s %9s  %s\n", "target", "cols", "trials",
                 "p50 ms", "p95 ms", "copy p50", "copy p95", "compute ms", "nmse", "check");
     bool all_ok = true;
+    struct WorkerRow {
+        int cols;
+        Summary wall, quant, gpu;
+    };
+    std::vector<WorkerRow> worker_rows;
     for (auto& t : targets) {
         ggml_backend_t backend = t.backend ? t.backend.get() : cpu.get();
         Matmul m(backend, t.weights, t.work, type, opt.dim, w);
@@ -296,7 +315,7 @@ int main(int argc, char** argv) {
             m.trial(xs[c], first, true); // warm-up, and the determinism reference
             const double error = nmse(refs[c], first);
             bool same = true;
-            std::vector<double> run, copy;
+            std::vector<double> run, copy, wall, quant, gpu;
             for (int r = 0; r < reps; ++r) {
                 // Interleaved, so a network spike does not fall on one kind only.
                 copy.push_back(m.trial(xs[c], y, false));
@@ -304,6 +323,16 @@ int main(int argc, char** argv) {
                 m.wipe_result(); // not timed
                 run.push_back(m.trial(xs[c], y, true));
                 same = same && std::memcmp(y.data(), first.data(), y.size() * sizeof(float)) == 0;
+                if (t.remote) {
+                    const WorkerTimes w_ms = adi_unpack_times(opt.endpoint); // not timed
+                    wall.push_back(w_ms.wall_ms);
+                    quant.push_back(w_ms.quant_ms);
+                    gpu.push_back(w_ms.gpu_ms);
+                    if (csv.is_open())
+                        csv << t.name << ',' << n << ',' << r << ",worker_wall," << wall.back() << '\n'
+                            << t.name << ',' << n << ',' << r << ",worker_quant," << quant.back() << '\n'
+                            << t.name << ',' << n << ',' << r << ",worker_gpu," << gpu.back() << '\n';
+                }
                 if (csv.is_open())
                     csv << t.name << ',' << n << ',' << r << ",copy," << copy.back() << '\n'
                         << t.name << ',' << n << ',' << r << ",run," << run.back() << '\n';
@@ -314,10 +343,27 @@ int main(int argc, char** argv) {
             std::printf("%-10s %5d %6d %9.3f %9.3f %9.3f %9.3f %10.3f %9.2e  %s\n", t.name.c_str(), n,
                         reps, s.p50, s.p95, k.p50, k.p95, s.p50 - k.p50, error,
                         ok ? "ok" : same ? "WRONG RESULT" : "NOT REPEATABLE");
+            if (t.remote) {
+                const Summary g = summarize(gpu), q = summarize(quant), wl = summarize(wall);
+                worker_rows.push_back({n, wl, q, g});
+            }
             std::fflush(stdout);
         }
     }
     std::printf("\ncompute ms = p50 of the run minus p50 of a copy of the same bytes\n");
+    if (!worker_rows.empty()) {
+        std::printf("\nmeasured on the worker, medians, no network:\n%5s %10s %10s %10s %10s %10s %10s\n",
+                    "cols", "total ms", "p95 ms", "quant ms", "gpu ms", "GB/s", "TFLOP/s");
+        for (const auto& r : worker_rows) {
+            std::printf("%5d %10.3f %10.3f %10.3f ", r.cols, r.wall.p50, r.wall.p95, r.quant.p50);
+            if (r.gpu.p50 > 0)
+                std::printf("%10.3f %10.1f %10.2f\n", r.gpu.p50, double(w.size()) / r.gpu.p50 / 1e6,
+                            2.0 * double(dim) * double(dim) * r.cols / r.gpu.p50 / 1e9);
+            else
+                std::printf("%10s %10s %10s\n", "n/a", "n/a", "n/a");
+        }
+        std::printf("GB/s = one pass over the weights per graph; meaningful for 1 column\n");
+    }
     std::printf("RESULT=%s\n", all_ok ? "PASS" : "FAIL");
     return all_ok ? 0 : 1;
 }

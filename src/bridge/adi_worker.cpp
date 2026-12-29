@@ -7,8 +7,10 @@
     #include "ggml-rpc.h"
     #include "ggml-rpc/transport.h"
 
+    #include <algorithm>
     #include <array>
     #include <charconv>
+    #include <chrono>
 
 namespace xllama::adi {
 
@@ -20,6 +22,22 @@ struct View {
     ggml_backend_buffer_type_t buft;
     const char* name;
 };
+
+// One worker per process and one serving thread, so the last graph's times are plain globals.
+GraphTimesFn times_fn = nullptr;
+ggml_status (*base_graph_compute)(ggml_backend_t, ggml_cgraph*) = nullptr;
+std::uint64_t last_wall_ns = 0;
+GraphTimes last_times;
+
+ggml_status timed_graph_compute(ggml_backend_t backend, ggml_cgraph* graph) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const ggml_status status = base_graph_compute(backend, graph);
+    last_wall_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now() - t0)
+                                                  .count());
+    last_times = times_fn ? times_fn() : GraphTimes{};
+    return status;
+}
 
 const View& view(ggml_backend_dev_t dev) {
     return *static_cast<const View*>(dev->context);
@@ -34,6 +52,13 @@ const char* view_description(ggml_backend_dev_t dev) {
 void view_memory(ggml_backend_dev_t dev, std::size_t* free, std::size_t* total) {
     ggml_backend_dev_memory(view(dev).base, free, total);
 }
+// free = wall ns; total = quantization ns << 32 | GPU ns, each capped at 32 bits.
+void timer_memory(ggml_backend_dev_t, std::size_t* free, std::size_t* total) {
+    static_assert(sizeof(std::size_t) == 8, "the timer packs two values into one size_t");
+    const auto cap = [](std::uint64_t ns) { return std::min<std::uint64_t>(ns, 0xffffffffu); };
+    *free = last_wall_ns;
+    *total = cap(last_times.quant_ns) << 32 | cap(last_times.gpu_ns);
+}
 enum ggml_backend_dev_type view_type(ggml_backend_dev_t dev) {
     return ggml_backend_dev_type(view(dev).base);
 }
@@ -43,8 +68,13 @@ void view_props(ggml_backend_dev_t dev, ggml_backend_dev_props* props) {
 }
 ggml_backend_t view_init(ggml_backend_dev_t dev, const char* params) {
     ggml_backend_t backend = ggml_backend_dev_init(view(dev).base, params);
-    if (backend)
+    if (backend) {
         backend->device = dev; // the RPC server asks the backend's device for its buffer type
+        if (backend->iface.graph_compute != timed_graph_compute) {
+            base_graph_compute = backend->iface.graph_compute;
+            backend->iface.graph_compute = timed_graph_compute;
+        }
+    }
     return backend;
 }
 ggml_backend_buffer_type_t view_buft(ggml_backend_dev_t dev) {
@@ -125,14 +155,18 @@ std::optional<WorkerConfig> parse_worker_config(std::string_view text) {
 }
 
 void serve(const WorkerConfig& config, ggml_backend_dev_t dev, ggml_backend_buffer_type_t weights,
-           ggml_backend_buffer_type_t work) {
+           ggml_backend_buffer_type_t work, GraphTimesFn times) {
     if (!rpc_transport_set_allowed_peer(config.allowed_peer.c_str()))
         return;
+    times_fn = times;
     View weights_view{dev, weights, "ADI_Weights"};
     View work_view{dev, work, "ADI_Work"};
     ggml_backend_device weights_dev = make_device(weights_view);
     ggml_backend_device work_dev = make_device(work_view);
-    std::array<ggml_backend_dev_t, 2> devices{&weights_dev, &work_dev};
+    View timer_view{dev, work, "ADI_Timer"};
+    ggml_backend_device timer_dev = make_device(timer_view);
+    timer_dev.iface.get_memory = timer_memory;
+    std::array<ggml_backend_dev_t, 3> devices{&weights_dev, &work_dev, &timer_dev};
     const std::string endpoint = "0.0.0.0:" + std::to_string(config.port);
     ggml_backend_rpc_start_server(endpoint.c_str(), /*cache_dir=*/nullptr, /*n_threads=*/4,
                                   devices.size(), devices.data());

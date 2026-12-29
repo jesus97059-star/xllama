@@ -773,7 +773,16 @@ void run_adi_worker(const std::string& config_text) {
                " peer=" + config->allowed_peer + " app_memory_limit_mb=" +
                std::to_string(::xllama::app_memory_limit_mb()) + "\n");
     ggml_backend_dev_t dev = ggml_backend_buft_get_device(weights);
-    ::xllama::adi::serve(*config, dev, weights, ggml_backend_dev_buffer_type(dev));
+    ::xllama::adi::serve(*config, dev, weights, ggml_backend_dev_buffer_type(dev), [] {
+        ::xllama::D3d12PhaseStats s;
+        ::xllama::adi::GraphTimes t;
+        if (::xllama::ggml_d3d12_take_stats(&s)) {
+            t.quant_ns = static_cast<std::uint64_t>(s.quant_ms * 1e6);
+            if (s.gpu_time_valid())
+                t.gpu_ns = static_cast<std::uint64_t>(s.gpu_ms * 1e6);
+        }
+        return t;
+    });
     log_output("[adi] worker stopped\n");
 #else
     (void)config_text;

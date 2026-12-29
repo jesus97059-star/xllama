@@ -1,0 +1,103 @@
+diff --git a/ggml/src/ggml-rpc/transport.cpp b/ggml/src/ggml-rpc/transport.cpp
+index d5670f3..cc45b28 100644
+--- a/ggml/src/ggml-rpc/transport.cpp
++++ b/ggml/src/ggml-rpc/transport.cpp
+@@ -8,6 +8,7 @@
+ #  endif
+ #  include <windows.h>
+ #  include <winsock2.h>
++#  include <ws2tcpip.h>
+ #else
+ #  include <arpa/inet.h>
+ #  include <sys/socket.h>
+@@ -713,10 +714,37 @@ static bool set_reuse_addr(sockfd_t sockfd) {
+     return ret == 0;
+ }
+ 
++// ADI: the only peer the server accepts; unset = any peer (upstream behaviour)
++static std::optional<in_addr> g_allowed_peer;
++
++bool rpc_transport_set_allowed_peer(const char * ipv4) {
++    in_addr addr = {};
++    if (inet_pton(AF_INET, ipv4, &addr) != 1) {
++        LOG_ERROR("Invalid peer address: %s\n", ipv4);
++        return false;
++    }
++    g_allowed_peer = addr;
++    return true;
++}
++
+ socket_ptr socket_t::accept() {
+-    auto client_socket_fd = ::accept(pimpl->fd, NULL, NULL);
+-    if (!is_valid_fd(client_socket_fd)) {
+-        return nullptr;
++    sockfd_t client_socket_fd;
++    while (true) {
++        sockaddr_in peer = {};
++        socklen_t peer_len = sizeof(peer);
++        client_socket_fd = ::accept(pimpl->fd, (struct sockaddr *) &peer, &peer_len);
++        if (!is_valid_fd(client_socket_fd)) {
++            return nullptr;
++        }
++        if (!g_allowed_peer || memcmp(&peer.sin_addr, &*g_allowed_peer, sizeof(in_addr)) == 0) {
++            break;
++        }
++        LOG_WARN("Refused a connection from a peer that is not allowed\n");
++#ifdef _WIN32
++        closesocket(client_socket_fd);
++#else
++        close(client_socket_fd);
++#endif
+     }
+     if (!set_no_delay(client_socket_fd)) {
+         LOG_ERROR("Failed to set TCP_NODELAY\n");
+@@ -735,13 +763,14 @@ socket_ptr socket_t::create_server(const char * host, int port) {
+         LOG_ERROR("Failed to set SO_REUSEADDR\n");
+         return nullptr;
+     }
+-    if (inet_addr(host) == INADDR_NONE) {
++    in_addr host_addr = {};
++    if (inet_pton(AF_INET, host, &host_addr) != 1) {
+         LOG_ERROR("Invalid host address: %s\n", host);
+         return nullptr;
+     }
+-    struct sockaddr_in serv_addr;
++    struct sockaddr_in serv_addr = {};
+     serv_addr.sin_family = AF_INET;
+-    serv_addr.sin_addr.s_addr = inet_addr(host);
++    serv_addr.sin_addr = host_addr;
+     serv_addr.sin_port = htons(port);
+ 
+     if (bind(sockfd, (struct sockaddr *) &serv_addr, sizeof(serv_addr)) < 0) {
+@@ -766,12 +795,20 @@ socket_ptr socket_t::connect(const char * host, int port) {
+     struct sockaddr_in addr;
+     addr.sin_family = AF_INET;
+     addr.sin_port = htons(port);
++#ifdef XLLAMA_UWP
++    // the console is a server only; it never resolves names
++    if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
++        LOG_ERROR("Invalid host address: %s\n", host);
++        return nullptr;
++    }
++#else
+     struct hostent * server = gethostbyname(host);
+     if (server == NULL) {
+         LOG_ERROR("Cannot resolve host '%s'\n", host);
+         return nullptr;
+     }
+     memcpy(&addr.sin_addr.s_addr, server->h_addr, server->h_length);
++#endif
+     if (::connect(sockfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+         return nullptr;
+     }
+diff --git a/ggml/src/ggml-rpc/transport.h b/ggml/src/ggml-rpc/transport.h
+index 59b8845..538b97c 100644
+--- a/ggml/src/ggml-rpc/transport.h
++++ b/ggml/src/ggml-rpc/transport.h
+@@ -36,4 +36,6 @@ private:
+ };
+ 
+ bool rpc_transport_init();
++// ADI: accept connections only from this IPv4 address
++bool rpc_transport_set_allowed_peer(const char * ipv4);
+ void rpc_transport_shutdown();

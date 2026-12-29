@@ -1,0 +1,23 @@
+# Builds the ADI worker package (llama.cpp variant only) on a GitHub Windows runner.
+name: adi-build
+on:
+  push:
+    branches: [adi-worker]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 2
+      - uses: ./.github/actions/build-uwp-package
+        with:
+          variant: llamacpp
+          patched: "false"
+          store_sku: "false"
+          artifact: adi-worker-appx
+          build_revision: ${{ github.run_number }}

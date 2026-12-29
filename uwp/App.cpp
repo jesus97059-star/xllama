@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <system_error>
 #endif
 // clang-format on
@@ -602,6 +603,19 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 "[xllama] gpugemv.flag detected -> headless Q4_K GEMV mode (#228)\n");
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
                 [hardware] { ::xllama::bridge::run_gpugemv(hardware); }, "gpugemv"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
+        std::wstring adi_flag = flag_path_if_present(L"adi-worker.flag");
+        if (!adi_flag.empty()) {
+            std::ifstream flag(std::filesystem::path(adi_flag), std::ios::binary);
+            const std::string config((std::istreambuf_iterator<char>(flag)), {});
+            flag.close();
+            if (_wremove(adi_flag.c_str()) != 0) {
+                ::xllama::log_output("[adi] could not consume adi-worker.flag\n");
+                return 1;
+            }
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [config] { ::xllama::bridge::run_adi_worker(config); }, "adi-worker"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring d3d12be_flag = flag_path_if_present(L"d3d12be.flag");

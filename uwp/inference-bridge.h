@@ -66,6 +66,10 @@ void run_gpustep(bool inproc, const std::string& hardware);
 // Writes d3d12be-result.csv (+ .done). llama builds only.
 void run_d3d12_selftest(const std::string& hardware = {});
 
+// ADI remote worker: serves the d3d12 backend over llama.cpp RPC until the app is
+// stopped. Triggered by LocalFolder\adi-worker.flag, which holds "<peer ipv4> [port]".
+void run_adi_worker(const std::string& config);
+
 // d3d12 backend fault probe (docs/gguf-gpu-decode.md, #714). Triggered by
 // LocalFolder\d3d12fault.flag: the optional operator-declared hardware name,
 // then an optional weight size in MiB (#882; read_d3d12_fault_flag, 0 = the

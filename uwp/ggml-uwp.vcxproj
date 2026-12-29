@@ -130,6 +130,10 @@
     <ClCompile Include="..\llama.cpp\ggml\src\ggml-quants.c" />
     <ClCompile Include="..\llama.cpp\ggml\src\ggml-threading.cpp" />
     <ClCompile Include="..\llama.cpp\ggml\src\gguf.cpp" />
+    <!-- ADI worker: llama.cpp RPC server -->
+    <ClCompile Include="..\llama.cpp\ggml\src\ggml-rpc\ggml-rpc.cpp" />
+    <ClCompile Include="..\llama.cpp\ggml\src\ggml-rpc\log.cpp" />
+    <ClCompile Include="..\llama.cpp\ggml\src\ggml-rpc\transport.cpp" />
   </ItemGroup>
 
   <!-- ggml CPU backend (+ x86 arch kernels + tiled k-quant mul_mat;

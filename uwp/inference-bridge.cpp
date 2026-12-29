@@ -19,6 +19,7 @@
 #include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
+    #include "../src/bridge/adi_worker.h"
     #include "ggml-backend.h"
     #include "xllama/d3d12_fault_probe.h"
     #include "xllama/d3d12_queue_probe.h"
@@ -748,6 +749,34 @@ void run_d3d12_selftest(const std::string& hardware) {
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12be: this package has no llama.cpp backend\n");
     #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_adi_worker (adi-worker.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_adi_worker(const std::string& config_text) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const auto config = ::xllama::adi::parse_worker_config(config_text);
+    if (!config) {
+        log_output("[adi] refused: the flag must hold \"<peer ipv4> [port]\"\n");
+        return;
+    }
+    ggml_backend_buffer_type_t weights = ::xllama::ggml_d3d12_weights_buft();
+    if (!weights) {
+        log_output("[adi] refused: the d3d12 backend is unavailable\n");
+        return;
+    }
+    ggml_log_set([](ggml_log_level, const char* text, void*) { log_output(text); }, nullptr);
+    log_output("[adi] worker port=" + std::to_string(config->port) +
+               " peer=" + config->allowed_peer + " app_memory_limit_mb=" +
+               std::to_string(::xllama::app_memory_limit_mb()) + "\n");
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(weights);
+    ::xllama::adi::serve(*config, dev, weights, ggml_backend_dev_buffer_type(dev));
+    log_output("[adi] worker stopped\n");
+#else
+    (void)config_text;
 #endif
 }
 

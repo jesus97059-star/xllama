@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-rpc/ggml-rpc.cpp b/ggml/src/ggml-rpc/ggml-rpc.cpp
-index 8cedee7..8a0a5ea 100644
+index 8cedee7..3ab77ec 100644
 --- a/ggml/src/ggml-rpc/ggml-rpc.cpp
 +++ b/ggml/src/ggml-rpc/ggml-rpc.cpp
 @@ -115,7 +115,8 @@ static const char * rpc_cmd_name(enum rpc_cmd cmd) {
@@ -12,7 +12,17 @@ index 8cedee7..8a0a5ea 100644
  
  // Maximum number of graphs cached per device; client and server must use the same value
  // so that both sides clear their caches at the same point in the message stream
-@@ -1750,7 +1751,15 @@ bool rpc_server::set_tensor(const std::vector<uint8_t> & input) {
+@@ -1031,7 +1032,8 @@ static size_t get_max_size(const std::shared_ptr<rpc_dispatcher> & dispatcher, u
+ 
+ static size_t ggml_backend_rpc_get_max_size(ggml_backend_buffer_type_t buft) {
+     ggml_backend_rpc_buffer_type_context * buft_ctx = (ggml_backend_rpc_buffer_type_context *)buft->context;
+-    return buft_ctx->max_size;
++    // ADI: the worker's D3D12 device guarantees only 2 GiB per buffer
++    return std::min(buft_ctx->max_size, size_t(1) << 30);
+ }
+ 
+ static size_t ggml_backend_rpc_buffer_type_get_alloc_size(ggml_backend_buffer_type_t buft, const ggml_tensor * tensor) {
+@@ -1750,7 +1752,15 @@ bool rpc_server::set_tensor(const std::vector<uint8_t> & input) {
          fs::path cache_file = fs::path(cache_dir) / hash_str;
          std::ofstream ofs(cache_file, std::ios::binary);
          ofs.write((const char *)data, size);
@@ -29,7 +39,7 @@ index 8cedee7..8a0a5ea 100644
      }
      ggml_backend_tensor_set(tensor, data, offset, size);
      return true;
-@@ -1835,7 +1844,8 @@ bool rpc_server::get_cached_file(uint64_t hash, std::vector<uint8_t> & data) {
+@@ -1835,7 +1845,8 @@ bool rpc_server::get_cached_file(uint64_t hash, std::vector<uint8_t> & data) {
      ifs.seekg(0, std::ios::beg);
      data.resize(size);
      ifs.read((char *)data.data(), size);
@@ -39,7 +49,7 @@ index 8cedee7..8a0a5ea 100644
  }
  
  bool rpc_server::set_tensor_hash(const rpc_msg_set_tensor_hash_req & request, rpc_msg_set_tensor_hash_rsp & response)
-@@ -2901,7 +2911,8 @@ static bool ggml_backend_rpc_device_supports_buft(ggml_backend_dev_t dev, ggml_b
+@@ -2901,7 +2912,8 @@ static bool ggml_backend_rpc_device_supports_buft(ggml_backend_dev_t dev, ggml_b
      }
      ggml_backend_rpc_buffer_type_context * buft_ctx = (ggml_backend_rpc_buffer_type_context *)buft->context;
      ggml_backend_rpc_device_context * dev_ctx = (ggml_backend_rpc_device_context *)dev->context;

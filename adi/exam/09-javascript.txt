@@ -1,0 +1,1 @@
+Escribe en JavaScript una función debounce(fn, wait) sin bibliotecas. La función devuelta debe esperar a que pasen wait milisegundos sin nuevas llamadas y ejecutar fn una sola vez, con el this y los argumentos de la última llamada. También debe tener un método cancel() que anule la ejecución pendiente.

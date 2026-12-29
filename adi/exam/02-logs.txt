@@ -1,0 +1,5 @@
+Escribe en Python una función top_error_ips(lines, n) para analizar líneas de log con este formato:
+
+192.168.1.10 - - [29/Dec/2026:08:15:02 -0700] "GET /api/users HTTP/1.1" 502 1534
+
+Debe contar por IP solo las respuestas con código 500 a 599 y devolver una lista de tuplas (ip, cantidad) con las n IP con más errores, de mayor a menor. En caso de empate, ordena por IP como texto. Ignora sin fallar las líneas vacías o mal formadas. Usa solo la biblioteca estándar.

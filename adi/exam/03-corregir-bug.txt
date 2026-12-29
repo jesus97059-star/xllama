@@ -1,0 +1,13 @@
+Esta función de Python debe devolver el índice de la primera aparición de target en una lista ordenada, o -1 si no está. A veces se queda en un ciclo infinito y a veces no devuelve la primera aparición. Explica brevemente los errores y escribe la función corregida con el mismo nombre. Debe seguir siendo búsqueda binaria.
+
+def find_first(items, target):
+    low, high = 0, len(items)
+    while low < high:
+        mid = (low + high) // 2
+        if items[mid] == target:
+            return mid
+        elif items[mid] < target:
+            low = mid
+        else:
+            high = mid - 1
+    return -1

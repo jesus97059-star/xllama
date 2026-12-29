@@ -1,0 +1,1 @@
+Escribe en Python una función merge_intervals(intervals) que reciba una lista de pares [inicio, fin] en cualquier orden y devuelva la lista de intervalos fusionados, ordenada por inicio. Los intervalos que solo se tocan, como [1, 3] y [3, 5], también se fusionan. No modifiques la lista de entrada. Una lista vacía devuelve [].

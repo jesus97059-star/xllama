@@ -42,9 +42,55 @@ against ggml's CPU kernels, and identical bytes on every repetition.
 PC's CPU. It passes with a mean KL divergence of at most 0.009555 and the same token in at
 least 94% of positions, both in blocks and one token at a time.
 
+## Local service
+
+    cmake -S adi -B build-adi
+    cmake --build build-adi --target llama-server -j6
+    ./adi/adi-service.sh start
+
+`adi-service.sh` serves Qwen3-Coder 30B on this PC alone, at `http://127.0.0.1:11500/v1`
+with an OpenAI-compatible API, as model `adi-code`. The engine is the llama-server of the
+same pinned llama.cpp. It does not use the Xbox, change Ollama or start with the PC.
+`adi/exam-ollama.py --service` asks it the coding exam.
+
+## Mixtures of experts
+
+Models such as Qwen3-Coder 30B also split. The attention matrices of the worker's layers go
+to the console's GPU, and their experts to memory that its CPU reads. `--no-repack` keeps
+this PC's part mapped from the file, so the system can reclaim it.
+
 ## Status
 
 The remote matmul ran correctly on an Xbox Series X on 2026-12-28.
-The layer split ran on Linux with the stand-in only, not yet on the console.
+The layer split ran correctly on the console on 2026-12-29, with models of 1.5B, 7B and 14B.
+Qwen3-Coder 30B with 9 layers on the console was 22% slower than this PC alone and narrowly
+failed the answer check (93.98% against 94%), so the service does not split it.
 
 To undo everything, delete this directory and uninstall ADI Worker from Dev Home.
+
+## One model per job
+
+`adi-models.sh` runs two models and a router in front of them. Programs that use Ollama's API
+point at `http://127.0.0.1:11436` instead and keep asking for the models they know:
+
+| Asked for | Answered by |
+| --- | --- |
+| qwen3, qwen2.5, llama3.1, phi3.5, mistral, selene-mini, qwen2.5-coder, qwen3-coder, deepseek-coder, deepseek-r1 | Qwen3-Coder 30B in 3 bits, 13 of 48 layers on the Xbox |
+| embeddings, images and any other model | Ollama, unchanged |
+
+Everyday questions also get a rule to answer briefly (`ADI_BRIEF=no` in `adi-router.service` removes it).
+
+The model is `UD-Q3_K_XL` from unsloth, 13.8 GB, in `~/Ari-Distributed-Intelligence/models`. On 2026-12-29 it
+passed 9 of the 10 exam questions (the 7B passes 3) and took 10 GB of this PC. Its service may never use
+more than 14 GB. `ADI_MODEL=7b adi/adi-models.sh install` goes back to the 7B.
+
+With `ADI_CODE_ON=pc adi/adi-models.sh install`, the coding models are answered by Qwen3-Coder 30B on
+this PC instead, which also steps in when the Xbox is off or the text exceeds its 8192-token context.
+It takes about 19 GB: on a desktop PC with 28 GB it froze the whole session, so it is off.
+
+```bash
+adi/adi-models.sh install   # once
+adi/adi-models.sh xbox      # after each console restart
+adi/adi-models.sh test
+adi/adi-models.sh uninstall # undo
+```

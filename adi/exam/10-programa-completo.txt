@@ -1,0 +1,8 @@
+Escribe un programa completo de Python en un solo archivo, tasks.py, para manejar tareas desde la terminal con argparse. Comandos:
+
+tasks.py add "texto"     agrega una tarea y muestra su número
+tasks.py list            muestra una tarea por línea: [ ] 1 texto, o [x] 1 texto si está terminada
+tasks.py done NUMERO     marca la tarea como terminada
+tasks.py delete NUMERO   elimina la tarea
+
+Guarda los datos en el archivo indicado por la variable de entorno TASKS_FILE o, si no existe, en tasks.json. Los números no cambian ni se reutilizan al eliminar tareas, aunque se elimine la última. Si el número no existe, escribe un error en stderr y termina con código 1. Los acentos deben guardarse y mostrarse bien.

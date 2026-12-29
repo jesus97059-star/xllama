@@ -42,15 +42,18 @@ bool in_weights(const ggml_tensor* t) {
 bool gpu_supports(ggml_backend_dev_t, const ggml_tensor* op) {
     if (ggml_is_empty(op))
         return false;
+    const auto flat = [](const ggml_tensor* t) { return t->ne[2] == 1 && t->ne[3] == 1; };
     switch (op->op) {
     case GGML_OP_MUL_MAT:
-        return in_weights(op->src[0]) && !in_weights(op->src[1]);
+        return in_weights(op->src[0]) && !in_weights(op->src[1]) &&
+               ggml_is_quantized(op->src[0]->type) && flat(op->src[0]) && flat(op->src[1]);
     case GGML_OP_ADD:
     case GGML_OP_MUL:
-        return in_weights(op->src[1]) && !in_weights(op->src[0]);
+        return in_weights(op->src[1]) && !in_weights(op->src[0]) && flat(op->src[0]);
     case GGML_OP_RMS_NORM:
-    case GGML_OP_ROPE:
     case GGML_OP_GLU:
+        return !in_weights(op->src[0]) && flat(op->src[0]);
+    case GGML_OP_ROPE:
         return !in_weights(op->src[0]);
     default:
         return false;

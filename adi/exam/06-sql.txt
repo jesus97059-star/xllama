@@ -1,0 +1,7 @@
+Tengo estas tablas en SQLite:
+
+customers(id INTEGER PRIMARY KEY, name TEXT)
+orders(id INTEGER PRIMARY KEY, customer_id INTEGER, created_at TEXT, status TEXT)
+order_items(order_id INTEGER, quantity INTEGER, unit_price REAL)
+
+Escribe una sola consulta SQL que devuelva name y total de todos los clientes, incluidos los que no tienen compras. total es la suma de quantity * unit_price de sus pedidos con status 'paid' creados en 2026, y debe ser 0 si no tiene ninguno. created_at tiene el formato 'YYYY-MM-DD'. Ordena por total de mayor a menor y luego por name.

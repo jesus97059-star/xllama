@@ -40,6 +40,10 @@ start)
 	for f in "$tmp"/d3d12-*.txt "$tmp/adi-worker.flag"; do
 		"$deploy" upload-file "$f" "$pfn" "" "$(basename "$f")"
 	done
+	# GNOME Settings open on its Wi-Fi page scans every 15 s, which stalls each token up to 200 ms.
+	if pgrep -f '^([^ ]*/)?gnome-control-center' >/dev/null; then
+		echo "warning: GNOME Settings is open; close it, its Wi-Fi scans slow ADI down" >&2
+	fi
 	"$deploy" start-app "$pfn"
 	for _ in $(seq 1 30); do
 		if listening; then
